@@ -16,13 +16,11 @@ export class GameEngine {
   private onError: (message: string) => void
   private isPaused: boolean = false
   private draggedTask: GameTask | null = null
-  private onDragMoveBound: ((event: PIXI.FederatedPointerEvent) => void) | null = null
 
   constructor(container: HTMLElement) {
     this.container = container
     this.onTaskComplete = () => {}
     this.onError = () => {}
-    this.onDragMoveBound = this.onDragMove.bind(this)
   }
 
   init(
@@ -201,7 +199,8 @@ export class GameEngine {
     sprite.x = task.position.x
     sprite.y = task.position.y
     sprite.anchor.set(0.5)
-    sprite.interactive = true
+    
+    sprite.eventMode = 'static'
     
     if (task.type === 'trash' || task.type === 'stain' || task.type === 'vacuum') {
       sprite.cursor = 'pointer'
@@ -346,7 +345,7 @@ export class GameEngine {
     task.isDragging = true
     this.draggedTask = task
     
-    const localPosition = event.data.getLocalPosition(this.app.stage)
+    const localPosition = event.global
     task.dragOffset = {
       x: task.sprite.x - localPosition.x,
       y: task.sprite.y - localPosition.y
@@ -356,13 +355,14 @@ export class GameEngine {
     
     this.showTargetIndicator(task)
 
-    this.app.stage.on('pointermove', this.onDragMoveBound!)
+    this.app.stage.eventMode = 'static'
+    this.app.stage.on('pointermove', this.handleDragMove, this)
   }
 
-  private onDragMove(event: PIXI.FederatedPointerEvent): void {
-    if (!this.draggedTask || !this.draggedTask.sprite || !this.draggedTask.dragOffset || !this.app) return
+  private handleDragMove(event: PIXI.FederatedPointerEvent): void {
+    if (!this.draggedTask || !this.draggedTask.sprite || !this.draggedTask.dragOffset) return
 
-    const newPosition = event.data.getLocalPosition(this.app.stage)
+    const newPosition = event.global
     this.draggedTask.sprite.x = newPosition.x + this.draggedTask.dragOffset.x
     this.draggedTask.sprite.y = newPosition.y + this.draggedTask.dragOffset.y
   }
@@ -374,7 +374,7 @@ export class GameEngine {
     this.draggedTask = null
     task.sprite.cursor = 'grab'
 
-    this.app.stage.off('pointermove', this.onDragMoveBound!)
+    this.app.stage.off('pointermove', this.handleDragMove, this)
 
     if (task.targetPosition) {
       const distance = Math.sqrt(
@@ -382,16 +382,54 @@ export class GameEngine {
         Math.pow(task.sprite.y - task.targetPosition.y, 2)
       )
 
-      const tolerance = 50
+      const tolerance = 80
       
       if (distance <= tolerance) {
-        task.sprite.x = task.targetPosition.x
-        task.sprite.y = task.targetPosition.y
-        this.completeTask(task)
+        const animateToTarget = () => {
+          if (!task.sprite || !task.targetPosition) return
+          
+          const dx = task.targetPosition.x - task.sprite.x
+          const dy = task.targetPosition.y - task.sprite.y
+          
+          if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+            task.sprite.x = task.targetPosition.x
+            task.sprite.y = task.targetPosition.y
+            this.completeTask(task)
+            return
+          }
+          
+          task.sprite.x += dx * 0.2
+          task.sprite.y += dy * 0.2
+          
+          requestAnimationFrame(animateToTarget)
+        }
+        animateToTarget()
       } else {
         this.onError('没有放到正确的位置，再试一次！')
-        task.sprite.x = task.position.x
-        task.sprite.y = task.position.y
+        
+        const originalX = task.position.x
+        const originalY = task.position.y
+        const startX = task.sprite.x
+        const startY = task.sprite.y
+        
+        let progress = 0
+        const animateBack = () => {
+          if (!task.sprite) return
+          
+          progress += 0.1
+          if (progress >= 1) {
+            task.sprite.x = originalX
+            task.sprite.y = originalY
+            return
+          }
+          
+          const easeProgress = 1 - Math.pow(1 - progress, 3)
+          task.sprite.x = startX + (originalX - startX) * easeProgress
+          task.sprite.y = startY + (originalY - startY) * easeProgress
+          
+          requestAnimationFrame(animateBack)
+        }
+        animateBack()
       }
     }
 
@@ -455,9 +493,7 @@ export class GameEngine {
 
   destroy(): void {
     if (this.app) {
-      if (this.onDragMoveBound) {
-        this.app.stage.off('pointermove', this.onDragMoveBound)
-      }
+      this.app.stage.off('pointermove', this.handleDragMove, this)
       this.app.destroy(true)
       this.app = null
     }
