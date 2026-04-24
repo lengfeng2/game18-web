@@ -16,11 +16,13 @@ export class GameEngine {
   private onError: (message: string) => void
   private isPaused: boolean = false
   private draggedTask: GameTask | null = null
+  private onDragMoveBound: ((event: PIXI.FederatedPointerEvent) => void) | null = null
 
   constructor(container: HTMLElement) {
     this.container = container
     this.onTaskComplete = () => {}
     this.onError = () => {}
+    this.onDragMoveBound = this.onDragMove.bind(this)
   }
 
   init(
@@ -155,31 +157,6 @@ export class GameEngine {
     })
   }
 
-  private createTaskSprite(task: GameTask): void {
-    if (!this.app) return
-
-    const texture = this.createTaskTexture(task)
-    const sprite = new PIXI.Sprite(texture)
-    
-    sprite.x = task.position.x
-    sprite.y = task.position.y
-    sprite.anchor.set(0.5)
-    sprite.interactive = true
-    sprite.cursor = task.type === 'trash' || task.type === 'stain' || task.type === 'vacuum' 
-      ? 'pointer' 
-      : 'grab'
-
-    task.sprite = sprite
-
-    if (task.targetPosition && (task.type === 'drag' || task.type === 'furniture' || task.type === 'decor')) {
-      this.createTargetIndicator(task)
-    }
-
-    this.setupTaskInteraction(task)
-
-    this.app.stage.addChild(sprite)
-  }
-
   private createTaskTexture(task: GameTask): PIXI.RenderTexture {
     if (!this.app) return PIXI.RenderTexture.EMPTY
 
@@ -215,6 +192,34 @@ export class GameEngine {
     return this.app.renderer.generateTexture(container)
   }
 
+  private createTaskSprite(task: GameTask): void {
+    if (!this.app) return
+
+    const texture = this.createTaskTexture(task)
+    const sprite = new PIXI.Sprite(texture)
+    
+    sprite.x = task.position.x
+    sprite.y = task.position.y
+    sprite.anchor.set(0.5)
+    sprite.interactive = true
+    
+    if (task.type === 'trash' || task.type === 'stain' || task.type === 'vacuum') {
+      sprite.cursor = 'pointer'
+    } else {
+      sprite.cursor = 'grab'
+    }
+
+    task.sprite = sprite
+
+    if (task.targetPosition && (task.type === 'drag' || task.type === 'furniture' || task.type === 'decor')) {
+      this.createTargetIndicator(task)
+    }
+
+    this.setupTaskInteraction(task)
+
+    this.app.stage.addChild(sprite)
+  }
+
   private createTargetIndicator(task: GameTask): void {
     if (!this.app || !task.targetPosition) return
 
@@ -248,16 +253,19 @@ export class GameEngine {
     } else if (task.type === 'drag' || task.type === 'furniture' || task.type === 'decor') {
       sprite.on('pointerdown', (event: PIXI.FederatedPointerEvent) => {
         if (this.isPaused) return
+        event.stopPropagation()
         this.startDrag(task, event)
       })
 
-      sprite.on('pointerup', () => {
+      sprite.on('pointerup', (event: PIXI.FederatedPointerEvent) => {
         if (this.isPaused) return
+        event.stopPropagation()
         this.endDrag(task)
       })
 
-      sprite.on('pointerupoutside', () => {
+      sprite.on('pointerupoutside', (event: PIXI.FederatedPointerEvent) => {
         if (this.isPaused) return
+        event.stopPropagation()
         this.endDrag(task)
       })
 
@@ -333,46 +341,40 @@ export class GameEngine {
   }
 
   private startDrag(task: GameTask, event: PIXI.FederatedPointerEvent): void {
-    if (!task.sprite) return
+    if (!task.sprite || !this.app) return
 
     task.isDragging = true
     this.draggedTask = task
     
-    const localPosition = event.data.getLocalPosition(task.sprite.parent)
+    const localPosition = event.data.getLocalPosition(this.app.stage)
     task.dragOffset = {
       x: task.sprite.x - localPosition.x,
       y: task.sprite.y - localPosition.y
     }
     
     task.sprite.cursor = 'grabbing'
-    task.sprite.zIndex = 100
     
     this.showTargetIndicator(task)
 
-    if (this.app) {
-      this.app.stage.on('pointermove', (moveEvent: PIXI.FederatedPointerEvent) => {
-        this.onDragMove(moveEvent)
-      })
-    }
+    this.app.stage.on('pointermove', this.onDragMoveBound!)
   }
 
   private onDragMove(event: PIXI.FederatedPointerEvent): void {
-    if (!this.draggedTask || !this.draggedTask.sprite || !this.draggedTask.dragOffset) return
+    if (!this.draggedTask || !this.draggedTask.sprite || !this.draggedTask.dragOffset || !this.app) return
 
-    const newPosition = event.data.getLocalPosition(this.draggedTask.sprite.parent)
+    const newPosition = event.data.getLocalPosition(this.app.stage)
     this.draggedTask.sprite.x = newPosition.x + this.draggedTask.dragOffset.x
     this.draggedTask.sprite.y = newPosition.y + this.draggedTask.dragOffset.y
   }
 
   private endDrag(task: GameTask): void {
-    if (!task.sprite || !this.app) return
+    if (!task.sprite || !task.isDragging || !this.app) return
 
     task.isDragging = false
     this.draggedTask = null
     task.sprite.cursor = 'grab'
-    task.sprite.zIndex = 0
 
-    this.app.stage.off('pointermove')
+    this.app.stage.off('pointermove', this.onDragMoveBound!)
 
     if (task.targetPosition) {
       const distance = Math.sqrt(
@@ -453,6 +455,9 @@ export class GameEngine {
 
   destroy(): void {
     if (this.app) {
+      if (this.onDragMoveBound) {
+        this.app.stage.off('pointermove', this.onDragMoveBound)
+      }
       this.app.destroy(true)
       this.app = null
     }

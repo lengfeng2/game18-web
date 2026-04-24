@@ -1,23 +1,25 @@
 <template>
   <div class="game-page">
-    <div class="hud" v-if="!gameStore.isPaused">
-      <div class="hud-item">
-        ⏱️ {{ gameStore.formatTime(gameStore.gameTime) }}
+    <div class="hud-top" v-if="!gameStore.isPaused">
+      <div class="hud-left">
+        <div class="hud-item">
+          ⏱️ {{ gameStore.formatTime(gameStore.gameTime) }}
+        </div>
+        <div class="hud-item">
+          💰 {{ gameStore.score }}分
+        </div>
       </div>
-      <div class="hud-item">
-        💰 {{ gameStore.score }}分
+      <div class="hud-right">
+        <button class="hud-btn hint" @click="gameStore.useHint">💡 提示</button>
+        <button class="hud-btn pause" @click="gameStore.togglePause">⏸️ 暂停</button>
       </div>
-      <div class="hud-item" style="flex: 1; margin: 0 20px;">
+    </div>
+    <div class="hud-bottom" v-if="!gameStore.isPaused">
+      <div class="progress-container">
         <div class="progress-bar">
           <div class="progress-fill" :style="{ width: gameStore.progress + '%' }"></div>
         </div>
-        <div style="text-align: center; font-size: 14px; margin-top: 5px;">
-          进度: {{ gameStore.progress }}%
-        </div>
-      </div>
-      <div class="hud-buttons">
-        <button class="hud-btn hint" @click="gameStore.useHint">💡 提示</button>
-        <button class="hud-btn pause" @click="gameStore.togglePause">⏸️ 暂停</button>
+        <span class="progress-text">进度: {{ gameStore.progress }}%</span>
       </div>
     </div>
     
@@ -121,6 +123,62 @@ function goToLevelSelect() {
 .game-container {
   width: 100%;
   height: 100%;
+}
+
+.hud-top {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.hud-left {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.hud-right {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.hud-bottom {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  pointer-events: none;
+}
+
+.progress-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 10px 30px;
+  border-radius: 15px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.progress-container .progress-bar {
+  width: 200px;
+  height: 12px;
+  margin: 0;
+}
+
+.progress-text {
+  font-size: 12px;
+  color: #666;
+  margin-top: 5px;
+  font-weight: 600;
 }
 
 .hint-toast {
